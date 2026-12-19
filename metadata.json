@@ -1,0 +1,8 @@
+{
+  "name": "TIGER RUSH",
+  "description": "A real-time wildlife rescue game inspired by the December 2026 Chennai zoo tiger search. Use calm pressure rings, drone sweeps, and teamwork to guide the tiger safely home.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
