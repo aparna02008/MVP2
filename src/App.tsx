@@ -69,18 +69,21 @@ const OPENING_RADIO =
   'Day 1 · Forest Control: Sanctuary gate is wide open. Guide the tiger west — keep it calm.';
 
 export default function App() {
-  const urlSeed = useRef<number | null>(null);
-  const demoModeRef = useRef<boolean | null>(null);
+  const urlSeedRef = useRef<number | null>(null);
+  const urlDemoModeRef = useRef<boolean | null>(null);
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    if (urlSeed.current === null) {
-      urlSeed.current = parseSeedString(params.get('seed'));
+    if (urlSeedRef.current === null) {
+      urlSeedRef.current = parseSeedString(params.get('seed'));
     }
-    if (demoModeRef.current === null) {
-      demoModeRef.current = params.get('demo') === '1';
+    if (urlDemoModeRef.current === null) {
+      urlDemoModeRef.current = params.get('demo') === '1';
     }
   }
-  const demoMode = demoModeRef.current === true;
+  const [demoMode, setDemoMode] = useState<boolean>(() => urlDemoModeRef.current === true);
+  const [activeSeed, setActiveSeed] = useState<number | null>(() => urlSeedRef.current);
+  const demoModeRef = useRef(demoMode);
+  const activeSeedRef = useRef<number | null>(activeSeed);
   const [demoPanelVisible, setDemoPanelVisible] = useState(true);
 
   const [screen, setScreen] = useState<ScreenMode>('title');
@@ -143,6 +146,14 @@ export default function App() {
     leadDiscRef.current = leadDisconnected;
   }, [leadDisconnected]);
 
+  useEffect(() => {
+    demoModeRef.current = demoMode;
+  }, [demoMode]);
+
+  useEffect(() => {
+    activeSeedRef.current = activeSeed;
+  }, [activeSeed]);
+
   const unlockAudio = useCallback(() => {
     audioRef.current?.unlock();
   }, []);
@@ -193,14 +204,25 @@ export default function App() {
   }, []);
 
   const startSolo = useCallback(
-    (fallbackNotice?: string) => {
+    (fallbackNotice?: string, opts?: { demo?: boolean; seed?: number | null }) => {
       unlockAudio();
       coopRef.current?.disconnect();
       coopRef.current = null;
       prevSnapRef.current = null;
       currSnapRef.current = null;
 
-      const fresh = createMatchState(urlSeed.current ?? undefined);
+      const nextDemo = opts?.demo !== undefined ? opts.demo : urlDemoModeRef.current === true;
+      const nextSeed = opts?.seed !== undefined ? opts.seed : urlSeedRef.current;
+
+      demoModeRef.current = nextDemo;
+      activeSeedRef.current = nextSeed;
+      setDemoMode(nextDemo);
+      setActiveSeed(nextSeed);
+      if (nextDemo) {
+        setDemoPanelVisible(true);
+      }
+
+      const fresh = createMatchState(nextSeed ?? undefined);
       soloStateRef.current = fresh;
       rendererRef.current?.resetEffects();
       audioRef.current?.reset();
@@ -226,12 +248,23 @@ export default function App() {
     [pushRadio, syncHudFromState, unlockAudio],
   );
 
+  const handleStartDemo = useCallback(() => {
+    startSolo(undefined, { demo: true, seed: 1 });
+  }, [startSolo]);
+
   const exitToTitle = useCallback(() => {
     coopRef.current?.disconnect();
     coopRef.current = null;
     soloStateRef.current = null;
     prevSnapRef.current = null;
     currSnapRef.current = null;
+    const baseDemo = urlDemoModeRef.current === true;
+    const baseSeed = urlSeedRef.current;
+    demoModeRef.current = baseDemo;
+    activeSeedRef.current = baseSeed;
+    setDemoMode(baseDemo);
+    setActiveSeed(baseSeed);
+    setDemoPanelVisible(true);
     setConnecting(false);
     setRoomCode(null);
     setPartnerConnected(false);
@@ -348,7 +381,7 @@ export default function App() {
           // If a live match was running, seamlessly continue offline in Solo
           const latest = currSnapRef.current?.snapshot;
           if (latest && latest.status === 'playing') {
-            const migrated = createMatchState(urlSeed.current ?? undefined);
+            const migrated = createMatchState(urlSeedRef.current ?? undefined);
             migrated.elapsed = latest.elapsed;
             migrated.phase = latest.phase;
             migrated.villageAlert = latest.villageAlert;
@@ -385,11 +418,19 @@ export default function App() {
   );
 
   const handleCreateRoom = useCallback(() => {
-    connectCoop({ type: 'createRoom', seed: urlSeed.current ?? undefined });
+    const baseDemo = urlDemoModeRef.current === true;
+    demoModeRef.current = baseDemo;
+    setDemoMode(baseDemo);
+    setActiveSeed(urlSeedRef.current);
+    connectCoop({ type: 'createRoom', seed: urlSeedRef.current ?? undefined });
   }, [connectCoop]);
 
   const handleJoinRoom = useCallback(
     (code: string) => {
+      const baseDemo = urlDemoModeRef.current === true;
+      demoModeRef.current = baseDemo;
+      setDemoMode(baseDemo);
+      setActiveSeed(urlSeedRef.current);
       connectCoop({ type: 'joinRoom', code });
     },
     [connectCoop],
@@ -403,9 +444,9 @@ export default function App() {
   const handlePlayAgain = useCallback(() => {
     unlockAudio();
     if (roleRef.current === 'solo' || !coopRef.current) {
-      startSolo();
+      startSolo(undefined, { demo: demoModeRef.current, seed: activeSeedRef.current });
     } else {
-      coopRef.current.send({ type: 'rematch', seed: urlSeed.current ?? undefined });
+      coopRef.current.send({ type: 'rematch', seed: urlSeedRef.current ?? undefined });
     }
   }, [startSolo, unlockAudio]);
 
@@ -521,10 +562,19 @@ export default function App() {
     syncHudFromState(s);
   }, [demoMode, processEvents, syncHudFromState, unlockAudio]);
 
+  const handleDemoNight = useCallback(() => {
+    if (!demoModeRef.current) return;
+    if (showTutorialRef.current) {
+      tutorialSeenRef.current = true;
+      setShowTutorial(false);
+    }
+    handleSkipNight();
+  }, [handleSkipNight]);
+
   const handleDemoRestart = useCallback(() => {
-    if (!demoMode || roleRef.current !== 'solo') return;
-    startSolo();
-  }, [demoMode, startSolo]);
+    if (!demoModeRef.current || roleRef.current !== 'solo') return;
+    startSolo(undefined, { demo: true, seed: activeSeedRef.current ?? 1 });
+  }, [startSolo]);
 
   const handleToggleDemoPanel = useCallback(() => {
     if (!demoMode) return;
@@ -824,13 +874,14 @@ export default function App() {
       <StartScreen
         muted={muted}
         onToggleMute={handleToggleMute}
-        onStartSolo={() => startSolo()}
+        onStartSolo={() => startSolo(undefined, { demo: urlDemoModeRef.current === true, seed: urlSeedRef.current })}
+        onStartDemo={handleStartDemo}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
         connecting={connecting}
         notice={titleNotice}
-        seedActive={urlSeed.current}
-        demoMode={demoMode}
+        seedActive={urlSeedRef.current}
+        demoMode={urlDemoModeRef.current === true}
       />
     );
   }
@@ -889,7 +940,7 @@ export default function App() {
             onVillageLoss={handleDemoVillageLoss}
             onTimeout={handleDemoTimeout}
             onPanic={handleDemoPanic}
-            onNight={handleSkipNight}
+            onNight={handleDemoNight}
             onRestart={handleDemoRestart}
             onToggleVisible={handleToggleDemoPanel}
           />
@@ -931,8 +982,8 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-[#C2B299] tabular-nums whitespace-nowrap">
             {hud.combo > 0 && <span className="font-semibold text-[#F7D27A]">Streak ×{hud.combo}</span>}
             <span>Score {hud.score.toLocaleString()}</span>
-            {urlSeed.current !== null && (
-              <span className="hidden text-[#C2B299]/75 sm:inline">Seed {urlSeed.current}</span>
+            {activeSeed !== null && (
+              <span className="hidden text-[#C2B299]/75 sm:inline">Seed {activeSeed}</span>
             )}
           </div>
         </div>

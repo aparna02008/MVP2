@@ -5,6 +5,7 @@ interface StartScreenProps {
   muted: boolean;
   onToggleMute: () => void;
   onStartSolo: () => void;
+  onStartDemo: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   connecting: boolean;
@@ -19,6 +20,7 @@ export function StartScreen({
   muted,
   onToggleMute,
   onStartSolo,
+  onStartDemo,
   onCreateRoom,
   onJoinRoom,
   connecting,
@@ -139,6 +141,15 @@ export function StartScreen({
               className="inline-flex h-12 shrink-0 items-center justify-center rounded-md border border-[#F5EFE4]/20 bg-[#0B1B14]/60 px-5 text-sm font-semibold text-[#E4D8C3] transition-colors hover:border-[#F5EFE4]/50 hover:text-[#F5EFE4] disabled:opacity-60 whitespace-nowrap"
             >
               Join Room
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartDemo}
+              disabled={connecting}
+              className="inline-flex h-12 shrink-0 touch-manipulation items-center justify-center rounded-md border border-[#F29F3D]/55 bg-[#2B1F10]/78 px-5 text-sm font-semibold text-[#FCE2A8] transition-colors hover:border-[#F29F3D] hover:bg-[#3A2812] disabled:opacity-60 whitespace-nowrap"
+            >
+              Demo Mode
             </button>
           </div>
 
