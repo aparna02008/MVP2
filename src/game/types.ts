@@ -181,6 +181,7 @@ export interface MatchState {
   autoPilotTimer: number;
   lastCalmSecond: number;
   tick: number;
+  demoAlertMultiplier: number;
 }
 
 /** Compact authoritative snapshot broadcast at 20Hz over WebSocket */

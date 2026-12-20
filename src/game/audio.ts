@@ -12,6 +12,7 @@ export class GameAudio {
   private heartbeatAccum = 0;
   private natureAccum = 2.4;
   private active = false;
+  private activeVoices = new Set<OscillatorNode>();
 
   constructor() {
     try {
@@ -107,6 +108,23 @@ export class GameAudio {
     if (!this.ctx || !this.ambientGain) return;
     const now = this.ctx.currentTime;
     this.ambientGain.gain.setTargetAtTime(playing ? 0.16 : 0.04, now, 0.35);
+  }
+
+  public reset(): void {
+    this.heartbeatAccum = 0;
+    this.natureAccum = 2.4;
+    for (const osc of this.activeVoices) {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // Voice may have already ended
+      }
+    }
+    this.activeVoices.clear();
+    if (this.ctx && this.ambientFilter) {
+      this.ambientFilter.frequency.setTargetAtTime(420, this.ctx.currentTime, 0.12);
+    }
   }
 
   public update(dt: number, stress: number, phase: TimePhase, playing: boolean): void {
@@ -216,6 +234,15 @@ export class GameAudio {
 
     osc.connect(gain);
     gain.connect(this.masterGain);
+    this.activeVoices.add(osc);
+    osc.onended = () => {
+      this.activeVoices.delete(osc);
+      try {
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }

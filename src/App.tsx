@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Radio } from 'lucide-react';
+import { DemoPanel } from './components/DemoPanel.tsx';
 import { EndScreen } from './components/EndScreen.tsx';
 import { Hud, type HudSnapshot } from './components/Hud.tsx';
 import { LobbyModal } from './components/LobbyModal.tsx';
@@ -11,6 +12,10 @@ import { GameRenderer } from './game/renderer.ts';
 import { parseSeedString } from './game/rng.ts';
 import {
   createMatchState,
+  demoTriggerPanic,
+  demoTriggerTimeout,
+  demoTriggerVillageLoss,
+  demoTriggerWin,
   getStarRating,
   placeOrRecallResponder,
   setDroneTarget,
@@ -65,10 +70,18 @@ const OPENING_RADIO =
 
 export default function App() {
   const urlSeed = useRef<number | null>(null);
-  if (urlSeed.current === null && typeof window !== 'undefined') {
+  const demoModeRef = useRef<boolean | null>(null);
+  if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    urlSeed.current = parseSeedString(params.get('seed'));
+    if (urlSeed.current === null) {
+      urlSeed.current = parseSeedString(params.get('seed'));
+    }
+    if (demoModeRef.current === null) {
+      demoModeRef.current = params.get('demo') === '1';
+    }
   }
+  const demoMode = demoModeRef.current === true;
+  const [demoPanelVisible, setDemoPanelVisible] = useState(true);
 
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [role, setRole] = useState<PlayerRole>('solo');
@@ -190,6 +203,7 @@ export default function App() {
       const fresh = createMatchState(urlSeed.current ?? undefined);
       soloStateRef.current = fresh;
       rendererRef.current?.resetEffects();
+      audioRef.current?.reset();
 
       setRole('solo');
       setRoomCode(null);
@@ -226,6 +240,7 @@ export default function App() {
     setEndSummary(null);
     setShowTutorial(false);
     setScreen('title');
+    audioRef.current?.reset();
     audioRef.current?.setPlaying(false);
   }, []);
 
@@ -450,24 +465,116 @@ export default function App() {
     }
   }, [processEvents, syncHudFromState, unlockAudio]);
 
+  const handleDemoWin = useCallback(() => {
+    if (!demoMode || roleRef.current !== 'solo') return;
+    unlockAudio();
+    const s = soloStateRef.current;
+    if (!s || s.status !== 'playing') return;
+    if (showTutorialRef.current) {
+      tutorialSeenRef.current = true;
+      setShowTutorial(false);
+    }
+    const evs = demoTriggerWin(s);
+    processEvents(evs);
+    syncHudFromState(s);
+  }, [demoMode, processEvents, syncHudFromState, unlockAudio]);
+
+  const handleDemoVillageLoss = useCallback(() => {
+    if (!demoMode || roleRef.current !== 'solo') return;
+    unlockAudio();
+    const s = soloStateRef.current;
+    if (!s || s.status !== 'playing') return;
+    if (showTutorialRef.current) {
+      tutorialSeenRef.current = true;
+      setShowTutorial(false);
+    }
+    const evs = demoTriggerVillageLoss(s);
+    processEvents(evs);
+    syncHudFromState(s);
+  }, [demoMode, processEvents, syncHudFromState, unlockAudio]);
+
+  const handleDemoTimeout = useCallback(() => {
+    if (!demoMode || roleRef.current !== 'solo') return;
+    unlockAudio();
+    const s = soloStateRef.current;
+    if (!s || s.status !== 'playing') return;
+    if (showTutorialRef.current) {
+      tutorialSeenRef.current = true;
+      setShowTutorial(false);
+    }
+    const evs = demoTriggerTimeout(s);
+    processEvents(evs);
+    syncHudFromState(s);
+  }, [demoMode, processEvents, syncHudFromState, unlockAudio]);
+
+  const handleDemoPanic = useCallback(() => {
+    if (!demoMode || roleRef.current !== 'solo') return;
+    unlockAudio();
+    const s = soloStateRef.current;
+    if (!s || s.status !== 'playing') return;
+    if (showTutorialRef.current) {
+      tutorialSeenRef.current = true;
+      setShowTutorial(false);
+    }
+    const evs = demoTriggerPanic(s);
+    processEvents(evs);
+    syncHudFromState(s);
+  }, [demoMode, processEvents, syncHudFromState, unlockAudio]);
+
+  const handleDemoRestart = useCallback(() => {
+    if (!demoMode || roleRef.current !== 'solo') return;
+    startSolo();
+  }, [demoMode, startSolo]);
+
+  const handleToggleDemoPanel = useCallback(() => {
+    if (!demoMode) return;
+    setDemoPanelVisible((v) => !v);
+  }, [demoMode]);
+
   // Keyboard shortcuts during active play
   useEffect(() => {
     if (screen !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showTutorialRef.current) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      const key = e.key.toLowerCase();
+
+      // Demo-only shortcuts (never registered when ?demo=1 is absent)
+      if (demoMode) {
+        if (key === 'h') {
+          e.preventDefault();
+          handleToggleDemoPanel();
+          return;
+        }
+        if (key === 'r' && roleRef.current === 'solo') {
+          e.preventDefault();
+          handleDemoRestart();
+          return;
+        }
+        if (roleRef.current === 'solo' && (key === 'w' || key === 'l' || key === 't' || key === 'p')) {
+          e.preventDefault();
+          if (key === 'w') handleDemoWin();
+          else if (key === 'l') handleDemoVillageLoss();
+          else if (key === 't') handleDemoTimeout();
+          else if (key === 'p') handleDemoPanic();
+          return;
+        }
+      }
+
+      if (showTutorialRef.current) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
         handlePing();
-      } else if (e.key === 'e' || e.key === 'E') {
+      } else if (key === 'e') {
         e.preventDefault();
         handleLure();
-      } else if (e.key === 'n' || e.key === 'N') {
+      } else if (key === 'n') {
         e.preventDefault();
         handleSkipNight();
-      } else if (e.key === 'm' || e.key === 'M') {
+      } else if (key === 'm') {
         e.preventDefault();
         handleToggleMute();
       } else if (e.key === '1') {
@@ -480,7 +587,20 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleLure, handlePing, handleSkipNight, handleToggleMute, screen]);
+  }, [
+    demoMode,
+    handleDemoPanic,
+    handleDemoRestart,
+    handleDemoTimeout,
+    handleDemoVillageLoss,
+    handleDemoWin,
+    handleLure,
+    handlePing,
+    handleSkipNight,
+    handleToggleDemoPanel,
+    handleToggleMute,
+    screen,
+  ]);
 
   // Responsive crisp DPR canvas sizing inside 16:9 stage
   useEffect(() => {
@@ -710,6 +830,7 @@ export default function App() {
         connecting={connecting}
         notice={titleNotice}
         seedActive={urlSeed.current}
+        demoMode={demoMode}
       />
     );
   }
@@ -760,6 +881,19 @@ export default function App() {
           }`}
           aria-label="Tiger Rush interactive Chennai reserve map"
         />
+
+        {demoMode && role === 'solo' && (
+          <DemoPanel
+            visible={demoPanelVisible}
+            onWin={handleDemoWin}
+            onVillageLoss={handleDemoVillageLoss}
+            onTimeout={handleDemoTimeout}
+            onPanic={handleDemoPanic}
+            onNight={handleSkipNight}
+            onRestart={handleDemoRestart}
+            onToggleVisible={handleToggleDemoPanel}
+          />
+        )}
 
         {showTutorial && <TutorialOverlay role={role} onDismiss={handleDismissTutorial} />}
 

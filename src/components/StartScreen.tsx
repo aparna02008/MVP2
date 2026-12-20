@@ -10,6 +10,7 @@ interface StartScreenProps {
   connecting: boolean;
   notice: string | null;
   seedActive: number | null;
+  demoMode?: boolean;
 }
 
 const HERO_IMG = '/src/assets/images/hero_chennai_dusk_1797521277446.jpg';
@@ -23,6 +24,7 @@ export function StartScreen({
   connecting,
   notice,
   seedActive,
+  demoMode = false,
 }: StartScreenProps) {
   const [showJoin, setShowJoin] = useState(false);
   const [code, setCode] = useState('');
@@ -165,6 +167,12 @@ export function StartScreen({
                 Join
               </button>
             </form>
+          )}
+
+          {demoMode && (
+            <p className="mt-4 font-mono text-[11px] text-[#F29F3D]/90">
+              Demo: W win · L village loss · T timeout · P panic · N night · R restart
+            </p>
           )}
         </div>
       </main>

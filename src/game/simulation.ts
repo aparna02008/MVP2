@@ -169,6 +169,7 @@ export function createMatchState(seedInput?: number): MatchState {
     autoPilotTimer: 1.5,
     lastCalmSecond: 0,
     tick: 0,
+    demoAlertMultiplier: 1,
   };
 }
 
@@ -327,6 +328,180 @@ export function skipToNight(state: MatchState): SimEvent[] {
     state.villager.waypointIndex = 1;
     events.push({ type: 'villagerSpawn', x: state.villager.x, y: state.villager.y });
   }
+  return events;
+}
+
+function initiatePanicBolt(state: MatchState, events: SimEvent[]): void {
+  const { tiger } = state;
+  tiger.stress = 100;
+  tiger.bolting = true;
+  tiger.boltTimer = BOLT_DURATION;
+  state.stats.panicCount += 1;
+  state.stats.combo = 0;
+  state.pushAccum = 0;
+  state.calmHold = 0;
+  state.lastCalmSecond = 0;
+
+  let bestHeading = nextRand(state) * Math.PI * 2;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const cand = nextRand(state) * Math.PI * 2;
+    const probeX = tiger.x + Math.cos(cand) * 65;
+    const probeY = tiger.y + Math.sin(cand) * 65;
+    if (!isPointBlocked(probeX, probeY, TIGER_RADIUS + 4)) {
+      bestHeading = cand;
+      break;
+    }
+  }
+  tiger.boltHeading = bestHeading;
+  tiger.heading = bestHeading;
+  events.push({ type: 'panic', x: tiger.x, y: tiger.y - 24, text: 'PANIC! Give space!' });
+  events.push({
+    type: 'radio',
+    text: `Vet Team: Tiger startled near ${getSectorName(tiger.x, tiger.y)} — pull units back!`,
+  });
+  state.lastRadioAt = state.elapsed;
+}
+
+/** Demo W: position tiger calmly near the enclosure gate so real gameplay wins in ~5-8s. */
+export function demoTriggerWin(state: MatchState): SimEvent[] {
+  const events: SimEvent[] = [];
+  if (state.status !== 'playing') return events;
+
+  state.demoAlertMultiplier = 1;
+  // Clear any nearby responder that could push the tiger away from the gate
+  state.responders = state.responders.filter((r) => !(r.x < 480 && r.y > 160 && r.y < 560));
+
+  const { tiger } = state;
+  tiger.x = 345;
+  tiger.y = ENCLOSURE_CENTER.y;
+  tiger.heading = Math.PI;
+  tiger.wanderAngle = Math.PI;
+  tiger.wanderTimer = 5.0;
+  tiger.stress = 8;
+  tiger.bolting = false;
+  tiger.boltTimer = 0;
+  tiger.speed = 60;
+  tiger.vx = -60;
+  tiger.vy = 0;
+  tiger.inEnclosure = false;
+  tiger.inVillage = null;
+  state.calmHold = 0;
+  state.lastCalmSecond = 0;
+  state.wasStressed = false;
+
+  // Keep drone spotlight overhead so the approach is clearly visible even at night
+  state.drone.targetX = ENCLOSURE_GATE_X + 20;
+  state.drone.targetY = ENCLOSURE_CENTER.y;
+  state.drone.lureCooldown = 0;
+  events.push(...triggerLure(state, ENCLOSURE_CENTER.x, ENCLOSURE_CENTER.y));
+
+  events.push({
+    type: 'radio',
+    text: 'Vet Team: Tiger approaching the open sanctuary gate calmly — stand clear!',
+  });
+  state.lastRadioAt = state.elapsed;
+  return events;
+}
+
+/** Demo L: move tiger into village with 6x demo-only alert fill multiplier. */
+export function demoTriggerVillageLoss(state: MatchState): SimEvent[] {
+  const events: SimEvent[] = [];
+  if (state.status !== 'playing') return events;
+
+  // Remove responders near the village so the breach progresses reliably
+  state.responders = state.responders.filter((r) => r.x < 860);
+  state.demoAlertMultiplier = 6;
+
+  const { tiger } = state;
+  tiger.x = 1090;
+  tiger.y = 188;
+  tiger.heading = 0;
+  tiger.wanderAngle = 0;
+  tiger.wanderTimer = 6.0;
+  tiger.stress = 48;
+  tiger.bolting = false;
+  tiger.boltTimer = 0;
+  tiger.speed = 42;
+  tiger.vx = 42;
+  tiger.vy = 0;
+  tiger.inEnclosure = false;
+  tiger.inVillage = 'north';
+  state.calmHold = 0;
+  state.lastCalmSecond = 0;
+  state.drone.lureTimer = 0;
+  state.drone.targetX = tiger.x;
+  state.drone.targetY = tiger.y;
+
+  events.push({
+    type: 'radio',
+    text: 'Alert · Perungalathur Colony: Tiger entered residential area! Village alert rising fast.',
+  });
+  state.lastRadioAt = state.elapsed;
+  return events;
+}
+
+/** Demo T: jump clock to 142s in night phase so the real 150s timer expires in ~8s. */
+export function demoTriggerTimeout(state: MatchState): SimEvent[] {
+  const events: SimEvent[] = [];
+  if (state.status !== 'playing') return events;
+
+  state.demoAlertMultiplier = 1;
+  state.elapsed = 142;
+  state.phase = 'night';
+  state.radioIndex = Math.max(state.radioIndex, 6);
+  state.drone.pingCooldown = 0;
+
+  // If the tiger is inside the enclosure or a village, place it in mid-forest so the 8s timeout fires cleanly
+  if (
+    state.tiger.inEnclosure ||
+    isInsideEnclosure(state.tiger.x, state.tiger.y) ||
+    state.tiger.inVillage !== null
+  ) {
+    state.tiger.x = 380;
+    state.tiger.y = 320;
+    state.tiger.heading = Math.PI / 2;
+    state.tiger.wanderAngle = Math.PI / 2;
+    state.tiger.wanderTimer = 6.0;
+    state.tiger.stress = 12;
+    state.tiger.bolting = false;
+    state.tiger.boltTimer = 0;
+    state.tiger.inEnclosure = false;
+    state.tiger.inVillage = null;
+    state.calmHold = 0;
+    state.lastCalmSecond = 0;
+    state.drone.lureTimer = 0;
+  }
+
+  if (!state.villager.active && !state.villager.rescued) {
+    state.villager.active = true;
+    state.villager.x = VILLAGER_PATH[0].x;
+    state.villager.y = VILLAGER_PATH[0].y;
+    state.villager.waypointIndex = 1;
+    events.push({ type: 'villagerSpawn', x: state.villager.x, y: state.villager.y });
+  }
+
+  events.push({ type: 'phaseChange', phase: 'night', text: 'Nightfall' });
+  events.push({
+    type: 'radio',
+    text: 'Base Control: 8 seconds left on shift — wrap up the search before time runs out!',
+  });
+  state.lastRadioAt = state.elapsed;
+  return events;
+}
+
+/** Demo P: force immediate tiger panic through the real panic/bolt/stress flow. */
+export function demoTriggerPanic(state: MatchState): SimEvent[] {
+  const events: SimEvent[] = [];
+  if (state.status !== 'playing') return events;
+
+  // Always fire fresh even if already bolting
+  state.tiger.bolting = false;
+  state.tiger.boltTimer = 0;
+  state.tooCloseCooldown = 0;
+  state.drone.targetX = state.tiger.x;
+  state.drone.targetY = state.tiger.y;
+  events.push({ type: 'tooClose', x: state.tiger.x, y: state.tiger.y - 24, text: 'Too close!' });
+  initiatePanicBolt(state, events);
   return events;
 }
 
@@ -549,33 +724,7 @@ export function stepMatch(state: MatchState, rawDt: number): SimEvent[] {
 
   // Trigger panic bolt at 100% stress
   if (tiger.stress >= 100 && !tiger.bolting) {
-    tiger.bolting = true;
-    tiger.boltTimer = BOLT_DURATION;
-    state.stats.panicCount += 1;
-    state.stats.combo = 0;
-    state.pushAccum = 0;
-    state.calmHold = 0;
-    state.lastCalmSecond = 0;
-
-    // Pick a random unobstructed heading biased slightly away from nearest responder
-    let bestHeading = nextRand(state) * Math.PI * 2;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const cand = nextRand(state) * Math.PI * 2;
-      const probeX = tiger.x + Math.cos(cand) * 65;
-      const probeY = tiger.y + Math.sin(cand) * 65;
-      if (!isPointBlocked(probeX, probeY, TIGER_RADIUS + 4)) {
-        bestHeading = cand;
-        break;
-      }
-    }
-    tiger.boltHeading = bestHeading;
-    tiger.heading = bestHeading;
-    events.push({ type: 'panic', x: tiger.x, y: tiger.y - 24, text: 'PANIC! Give space!' });
-    events.push({
-      type: 'radio',
-      text: `Vet Team: Tiger startled near ${getSectorName(tiger.x, tiger.y)} — pull units back!`,
-    });
-    state.lastRadioAt = state.elapsed;
+    initiatePanicBolt(state, events);
   }
 
   // Natural stress recovery when outside panic rings
@@ -804,7 +953,7 @@ export function stepMatch(state: MatchState, rawDt: number): SimEvent[] {
 
   if (tiger.inVillage) {
     state.stats.villageBreachSec += dt;
-    state.villageAlert = clamp(state.villageAlert + 7.8 * dt, 0, 100);
+    state.villageAlert = clamp(state.villageAlert + 7.8 * state.demoAlertMultiplier * dt, 0, 100);
     if (!prevVillage) {
       const name = tiger.inVillage === 'north' ? 'Perungalathur Colony' : 'Nedunkundram Nagar';
       events.push({
